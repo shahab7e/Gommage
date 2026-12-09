@@ -2,7 +2,7 @@
 Run: python gommage.py   (first run needs the Tor Expert Bundle, or on Linux the system's tor; see ensure_tor)
 """
 import base64, ctypes, glob, hashlib, io, ipaddress, json, ntpath, os, queue, re, shutil, signal, socket, sqlite3, ssl, subprocess, sys
-import random, tarfile, threading, time, urllib.request, webbrowser, zipfile
+import random, tarfile, threading, time, urllib.request, uuid, webbrowser, zipfile
 from concurrent.futures import ThreadPoolExecutor
 
 import split_engine, killswitch, l2tp
@@ -447,6 +447,39 @@ def set_proxy(on):
     w = ctypes.windll.wininet  # tell running apps to reload
     w.InternetSetOptionW(0, 39, 0, 0)
     w.InternetSetOptionW(0, 37, 0, 0)
+
+
+def ours_proxy(srv, http_port):
+    """Loopback at our HTTP port or a little above it (start() moves up when the port is busy)."""
+    m = re.fullmatch(rf"(?:127\.0\.0\.1|localhost|{re.escape(LOCAL)}):(\d+)", str(srv).strip())
+    return bool(m) and int(http_port) <= int(m[1]) < int(http_port) + 32
+
+
+def clear_proxy(http_port):
+    """System proxy off, but only if it still points at us: someone else's proxy is theirs."""
+    if not WIN:
+        r = run("gsettings", "get", "org.gnome.system.proxy.http", "port") if os.geteuid() != 0 else None
+        if r and ours_proxy(f"127.0.0.1:{r.stdout.strip()}", http_port):
+            set_proxy(False)
+        return
+    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, REG, 0, winreg.KEY_ALL_ACCESS) as k:
+        try:
+            srv = winreg.QueryValueEx(k, "ProxyServer")[0]
+        except OSError:
+            return
+        if not ours_proxy(srv, http_port):
+            return
+        winreg.DeleteValue(k, "ProxyServer")
+    set_proxy(False)
+
+
+# sing-box names its Wintun adapter's GUID md5("wintun" + interface name): this is exactly ours, never another app's
+TUN_GUID = str(uuid.UUID(bytes_le=hashlib.md5(b"wintunGommage").digest())).upper()
+
+
+def remove_tun_adapter():
+    """A killed sing-box leaves its Wintun adapter behind as a hidden device (a clean exit removes it)."""
+    run("pnputil", "/remove-device", rf"SWD\WINTUN\{{{TUN_GUID}}}")
 
 
 def check_sha256(data, expect, what):
@@ -1007,6 +1040,9 @@ class Api:
     def unlock_killswitch(self):
         return self._app.unlock_killswitch()
 
+    def erase_traces(self):
+        return self._app.erase_traces()
+
     def launch_protected(self, app_id):
         return self._app.launch_protected(app_id)
 
@@ -1088,6 +1124,8 @@ class App:
         else:
             self.render("Disconnected", "red")
             self.ui_state["ks"] = self.ks_status()
+        if "--erase-traces" in sys.argv and is_admin():
+            self.erase_traces()  # after the status above, so its result is what the window shows
         self.win = webview.create_window("Gommage", os.path.join(APP_DIR, "ui.html"),
                                          js_api=Api(self), width=400, height=780, min_size=(380, 740),
                                          frameless=True, easy_drag=False, background_color="#121419")
@@ -1194,7 +1232,7 @@ class App:
 
     def _on_loaded(self):
         self._hook_linux_drag()
-        if self.s["autoconnect"] or ("--connect" in sys.argv and is_admin()):
+        if "--erase-traces" not in sys.argv and self.s["autoconnect"] or ("--connect" in sys.argv and is_admin()):
             self.after(350, self.toggle)
 
     def round_corners(self):
@@ -2062,6 +2100,41 @@ class App:
         self.push(ks=self.ks_status(), settings={"ks_mode": "off", "ks_persistent": False})
         return {"ok": True, "ks": self.ks_status(), "settings": self.s}
 
+    def erase_traces(self):
+        """Undo every system change Gommage can leave behind (a crash, a persistent Kill Switch, an older version):
+        WFP/nftables filters, the IPv6 firewall rule, the system proxy, the L2TP profile and routes, the TUN adapter."""
+        if self.proc or self.state_ in ("busy", "on"):
+            return {"ok": False, "error": "Disconnect first, then erase."}
+        port = self.s.get("http", HTTP)
+        try:
+            clear_proxy(port)  # per-user setting: done before elevating, an elevated copy may be another account
+        except OSError as e:
+            self.log(f"Erase traces: system proxy: {e}")
+        if not is_admin():
+            return self._elevate_for_action("--erase-traces")
+        steps = [("leftover tor/sing-box", kill_stale_processes),
+                 ("Kill Switch filters", lambda: self.ks.disarm(force_persistent=True)),
+                 ("IPv6 firewall rule", lambda: block_ipv6(False)),
+                 ("L2TP profile and routes", lambda: l2tp.forget((self.s.get("l2tp") or {}).get("server", ""), self.log)),
+                 ("DNS cache", lambda: run("ipconfig", "/flushdns") if WIN else run("resolvectl", "flush-caches"))]
+        if WIN:
+            steps.insert(1, ("TUN adapter", remove_tun_adapter))
+        failed = []
+        for name, fn in steps:
+            try:
+                fn()
+            except Exception as e:
+                failed.append(name)
+                self.log(f"Erase traces: {name}: {e}")
+        with self.settings_lock:
+            self.s["ks_mode"], self.s["ks_persistent"] = "off", False  # else the next connect arms it all again
+            self.save_settings()
+        self.log("Erase traces: done" + (f", failed: {', '.join(failed)}" if failed else ""))
+        self.render("Gommage traces erased" + (f" (failed: {', '.join(failed)})" if failed else ""), "red")
+        self.push(ks=self.ks_status(), settings={"ks_mode": "off", "ks_persistent": False})
+        return {"ok": not failed, "error": f"Could not undo: {', '.join(failed)} (see Logs)" if failed else "",
+                "ks": self.ks_status(), "settings": self.s}
+
     def launch_protected(self, app_id):
         app = next((a for a in self.s["split"].get("apps", []) if a.get("id") == app_id), None)
         if not app:
@@ -2572,6 +2645,8 @@ if __name__ == "__main__":
             pass
     apply_ports("127.0.0.1", "9050", "8118")  # back to defaults before settings are loaded
     assert clean_bridges("a\nb\na") == ["a", "b"]
+    assert ours_proxy("127.0.0.1:8118", 8118) and ours_proxy("localhost:8121", "8118")
+    assert not ours_proxy("127.0.0.1:10809", 8118) and not ours_proxy("10.0.0.5:8118", 8118) and not ours_proxy("http=x:1", 8118)
     assert bridge_target("webtunnel [2001:db8::1]:443 FP url=https://x.de/p ver=1") == ("x.de", 443, True)
     assert bridge_target("obfs4 1.2.3.4:22 FP cert=c") == ("1.2.3.4", 22, False)
     assert bridge_target("snowflake 192.0.2.3:80 FP") is None

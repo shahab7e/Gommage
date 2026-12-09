@@ -251,6 +251,22 @@ def down(log=print):
     log("L2TP: disconnected")
 
 
+def forget(server: str = "", log=print):
+    """Undo what up()/ensure_routes() left on the system: the dialed link, the hidden profile, the server route.
+    The profile is rebuilt from settings on the next dial, so nothing the user typed is lost."""
+    down(log)
+    ip = _resolve(server) if server else ""
+    if WIN:
+        _ps(f"Remove-VpnConnection -Name {_q(NAME)} -Force -ErrorAction SilentlyContinue;"
+            + (f"Get-NetRoute -DestinationPrefix {_q(ip + '/32')} -PolicyStore ActiveStore -ErrorAction SilentlyContinue"
+               "|?{$_.RouteMetric -eq 1}|Remove-NetRoute -Confirm:$false -ErrorAction SilentlyContinue" if ip else ""))
+    elif shutil.which("nmcli"):
+        _sh("nmcli", "connection", "delete", NAME)
+    if ip and not WIN:
+        while _sh("ip", "rule", "del", "to", ip, "lookup", "main", "priority", "100").returncode == 0:
+            pass
+
+
 if __name__ == "__main__":
     assert unprotect(protect("p@ss'w\"0rd ۱۲۳")) == "p@ss'w\"0rd ۱۲۳" and protect("") == "" == unprotect("")
     assert _q("a'b") == "'a''b'"

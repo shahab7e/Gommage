@@ -728,6 +728,9 @@ details.acc[open] summary { color: var(--text); margin-bottom: 9px; }
         <div class="item"><div class="grow"><b id="autostart_label">Start with Windows</b></div><span class="tg" data-k="autostart" onclick="flip('autostart')"></span></div>
         <div class="item"><div class="grow"><b>Connect when app opens</b></div><span class="tg" data-k="autoconnect" onclick="flip('autoconnect')"></span></div>
       </div>
+      <span class="label">Clean up</span>
+      <p class="lead">Undo every system change Gommage made: Kill Switch firewall filters, the IPv6 block rule, the system proxy, the L2TP profile and routes, a leftover TUN adapter. Your settings and bridges stay.</p>
+      <div class="btns"><button class="btn danger" onclick="eraseTraces(this)">Erase Gommage traces</button></div>
     </section>
 
     <section class="tab" id="t-history">
@@ -1041,6 +1044,19 @@ async function unlockKS() {
     if (!res.ok && res.error) alert(res.error);
     renderKS();
   }
+}
+
+async function eraseTraces(b) {
+  if (!confirm("Remove every firewall rule, proxy setting, L2TP profile and adapter Gommage left on this system? The Kill Switch is turned off.")) return;
+  b.disabled = true;
+  const res = await api("erase_traces");
+  b.disabled = false;
+  if (!res) return;
+  if (res.settings) S = res.settings;
+  if (res.ks) KS = res.ks;
+  if (res.elevating) return;
+  alert(res.ok ? "Done: Gommage traces erased." : res.error);
+  renderKS();
 }
 
 function renderSplitUI() {
