@@ -107,8 +107,67 @@ final class Bridges {
         return out;
     }
 
-    /** {line: number of lists carrying it} from the public lists; only well-formed lines. */
-    static Map<String, Integer> fetchPublic(Consumer<String> log) {
+    /** Exit relays (Exit + Fast, not BadExit) from GETINFO ns/all as {fingerprint, ip}, biggest bandwidth first. */
+    static List<String[]> exits(String ns) {
+        List<String[]> out = new ArrayList<>();
+        Map<String[], Long> bw = new HashMap<>();
+        String[] cur = null;
+        boolean ok = false;
+        for (String l : ns.split("\n")) {
+            String[] w = l.trim().split(" ");
+            if (w[0].equals("r") && w.length > 6) {
+                cur = new String[]{hex(w[2]), w[6]};
+                ok = false;
+            } else if (w[0].equals("s") && cur != null) {
+                List<String> f = java.util.Arrays.asList(w);
+                ok = f.contains("Exit") && f.contains("Fast") && !f.contains("BadExit");
+            } else if (w[0].equals("w") && cur != null && ok) {
+                Matcher m = Pattern.compile("Bandwidth=(\\d+)").matcher(l);
+                bw.put(cur, m.find() ? Long.parseLong(m.group(1)) : 0);
+                out.add(cur);
+                cur = null;
+            }
+        }
+        out.sort((a, b) -> Long.compare(bw.get(b), bw.get(a)));
+        return out;
+    }
+
+    /** Base64 relay identity (unpadded, as in ns/all) to the hex fingerprint Tor's ExitNodes takes. */
+    static String hex(String b64) {
+        String abc = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        StringBuilder out = new StringBuilder();
+        int buf = 0, bits = 0;
+        for (char c : b64.toCharArray()) {
+            int v = abc.indexOf(c);
+            if (v < 0) break;
+            buf = (buf << 6 | v) & 0xFFF;
+            bits += 6;
+            if (bits >= 8) {
+                bits -= 8;
+                out.append(String.format("%02X", buf >> bits & 0xFF));
+            }
+        }
+        return out.toString();
+    }
+
+    /** Google turns away exits it blocks with 403/429 or a redirect to its /sorry/ captcha page. */
+    static boolean googleBlocked(int code, String location) {
+        return code >= 400 || (location != null && location.contains("/sorry/"));
+    }
+
+    /** IDs of built circuits (GETINFO circuit-status) whose exit isn't relay fp. */
+    static List<String> staleCircuits(String status, String fp) {
+        List<String> out = new ArrayList<>();
+        Matcher m = Pattern.compile("^(?:250[-+]circuit-status=)?(\\d+) BUILT (\\S+)", Pattern.MULTILINE).matcher(status);
+        while (m.find()) {
+            String[] hops = m.group(2).split(",");
+            if (!hops[hops.length - 1].split("~")[0].replace("$", "").equals(fp)) out.add(m.group(1));
+        }
+        return out;
+    }
+
+    /** {line: number of lists carrying it} from the public lists; only well-formed lines. proxy null = direct. */
+    static Map<String, Integer> fetchPublic(Consumer<String> log, java.net.Proxy proxy) {
         Map<String, Integer> found = new LinkedHashMap<>();
         for (String[] src : SOURCES) {
             for (String url : new String[]{
@@ -116,7 +175,7 @@ final class Bridges {
                     "https://cdn.jsdelivr.net/gh/" + src[0] + "@main/" + src[1]}) {
                 try {
                     int n = 0;
-                    for (String l : clean(get(url))) {
+                    for (String l : clean(get(url, proxy))) {
                         if (!VALID.matcher(l).matches()) continue;
                         found.merge(l, 1, Integer::sum);
                         n++;
@@ -131,8 +190,8 @@ final class Bridges {
         return found;
     }
 
-    static String get(String url) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+    static String get(String url, java.net.Proxy proxy) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) (proxy == null ? new URL(url).openConnection() : new URL(url).openConnection(proxy));
         c.setConnectTimeout(15000);
         c.setReadTimeout(20000);
         c.setRequestProperty("User-Agent", "Mozilla/5.0");

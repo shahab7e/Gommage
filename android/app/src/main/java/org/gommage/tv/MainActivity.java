@@ -45,7 +45,7 @@ public class MainActivity extends Activity {
     private final Handler tick = new Handler(Looper.getMainLooper());
     private SharedPreferences prefs;
     private LinearLayout flags;
-    private TextView place, title, sub, knobText, hint, log;
+    private TextView place, title, sub, knobText, hint, log, google;
     private View root, knob, led, identity;
     private ImageView map, power;
     private Rings rings;
@@ -115,6 +115,13 @@ public class MainActivity extends Activity {
             else onActivityResult(1, RESULT_OK, null);
         });
         identity.setOnClickListener(v -> GommageVpn.newIdentity());
+        google = findViewById(R.id.google);
+        google.setOnClickListener(v -> {
+            boolean on = !prefs.getBoolean("google", false);
+            prefs.edit().putBoolean("google", on).apply();
+            GommageVpn.google(on);
+            refresh();
+        });
         findViewById(R.id.bridges).setOnClickListener(v -> editBridges());
         findViewById(R.id.logs).setOnClickListener(v -> showLog());
         log.setOnClickListener(v -> showLog());
@@ -128,6 +135,8 @@ public class MainActivity extends Activity {
         e.setHint("obfs4 … or webtunnel …");
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         e.setMinLines(3);
+        e.setMaxLines(7); // a long list scrolls inside the box, so the buttons stay on screen
+        e.setVerticalScrollBarEnabled(true);
         e.setTextSize(13);
         AlertDialog d = new AlertDialog.Builder(this)
                 .setTitle("Your bridges")
@@ -137,6 +146,7 @@ public class MainActivity extends Activity {
                 .setNeutralButton("Get new", null)
                 .setNegativeButton("Test", null)
                 .show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus(); // the remote starts on the buttons, up edits the list
         // Test and Get new keep the dialog open; the result lands in the box, Save keeps it
         d.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(v -> {
             List<String> lines = Bridges.clean(e.getText().toString());
@@ -159,7 +169,8 @@ public class MainActivity extends Activity {
             List<String> cur = Bridges.clean(e.getText().toString());
             d.setMessage("Looking for fresh bridges…");
             new Thread(() -> {
-                java.util.Map<String, Integer> pub = Bridges.fetchPublic(GommageVpn::note);
+                // through Tor once connected: GitHub is often blocked on the open network
+                java.util.Map<String, Integer> pub = Bridges.fetchPublic(GommageVpn::note, GommageVpn.connected ? GommageVpn.TOR : null);
                 pub.keySet().removeAll(cur);
                 runOnUiThread(() -> d.setMessage(pub.isEmpty() ? "No new bridges found. Check your connection."
                         : "Testing " + pub.size() + " bridges…"));
@@ -234,6 +245,7 @@ public class MainActivity extends Activity {
         place.setText(run ? (sel == 0 ? "Any location" : "Exit: " + country)
                 : flags.isFocused() ? "◀   " + country + "   ▶" : country);
         identity.setVisibility(on ? View.VISIBLE : View.GONE);
+        google.setText(prefs.getBoolean("google", false) ? "Google ✓" : "Google: off");
         title.setText(s == 0 ? "Not connected" : s == 1 ? "Connecting…" : s == 3 ? "Couldn't connect" : clock());
         title.setTextColor(s == 3 ? 0xFFFF6B6B : 0xFFF2F4F8);
         sub.setText(s == 0 ? (flags.isFocused() ? "Left and right change the exit country"

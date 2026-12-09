@@ -169,6 +169,13 @@
             android:textColor="#4DFFFFFF"
             android:textSize="9sp" />
 
+        <!-- Google mode on its own line: four pills don't fit a phone's width -->
+        <TextView
+            android:id="@+id/google"
+            style="@style/Pill"
+            android:layout_marginTop="12dp"
+            android:text="Google: off" />
+
         <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
