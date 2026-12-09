@@ -5,8 +5,10 @@
   </picture>
 </h1>
 
-<p align="center">A one-tap Tor client for Windows, Linux and Android (phones and TVs), built for people behind heavy censorship.<br>
-<a href="#فارسی">فارسی</a></p>
+<p align="center"><b>Free, open-source Tor VPN for Windows, Linux and Android (phones and Android TV).</b><br>
+One tap finds a working Tor bridge (obfs4, webtunnel, Snowflake, meek) for people behind heavy censorship, such as in Iran.</p>
+
+<p align="center" dir="rtl">فیلترشکن رایگان و متن‌باز بر پایه‌ی Tor برای ویندوز، لینوکس، اندروید و اندروید تی‌وی · <a href="#فارسی">راهنمای فارسی</a></p>
 
 <p align="center"><img src="docs/demo.gif" width="800" alt="Gommage: swipe to connect, it tests bridges and connects through Tor"></p>
 
@@ -161,7 +163,7 @@ QR codes are on the **Support** page inside the app.
 
 ## فارسی
 
-**Gommage** یه برنامه‌ی ساده برای وصل شدن به شبکه‌ی Tor روی ویندوز، لینوکس و اندروید (گوشی و تلویزیون)ـه، مخصوص جاهایی که فیلترینگ شدیده.
+**Gommage** یه فیلترشکن (وی‌پی‌ان) رایگان و متن‌باز بر پایه‌ی شبکه‌ی Tor برای ویندوز، لینوکس و اندروید (گوشی و اندروید تی‌وی)ـه، مخصوص جاهایی مثل ایران که فیلترینگ شدیده. با یه لمس خودش bridge سالم (obfs4، webtunnel، Snowflake) پیدا می‌کنه و وصل می‌شه.
 
 ### چه کار می‌کنه
 
