@@ -176,7 +176,7 @@ import webview
 if WIN:
     import pystray
     from PIL import Image
-VERSION = "1.3.2"  # bump with every release; the app compares it with the latest GitHub release tag
+VERSION = "1.4.0"  # bump with every release; the app compares it with the latest GitHub release tag
 REPO = "shahab7e/Gommage"
 SOCKS = 9050  # defaults; overwritten from settings by apply_ports()
 HTTP = 8118  # HTTPS CONNECT proxy: browsers resolve DNS through Tor (plain SOCKS via WinINET leaks/breaks DNS)
